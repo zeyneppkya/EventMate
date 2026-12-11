@@ -54,12 +54,23 @@ tests/              unit/, integration/
 python -m venv .venv
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
+python -m pip install -e .
 copy .env.example .env
 ```
 
 Ardından `.env` dosyasına kendi API anahtarınızı yazın.
 
+`python -m pip install -e .` projeyi düzenlenebilir modda kurar. Böylece `eventmate` paketi her klasörden import edilebilir ve kodda yapılan değişiklikler yeniden kurulum gerektirmez.
+
 > Not: Komutlar `python -m ...` biçiminde çalıştırılır (ör. `python -m pytest`).
+
+### Veritabanını oluşturma
+
+```cmd
+python -m eventmate.database.seed
+```
+
+Bu komut `data/eventmate.db` dosyasını (veya `.env` içindeki `DB_PATH`) silip yeniden oluşturur: şemayı kurar, 5 demo kullanıcı, `data/seed_events.json` içindeki 60 etkinliği ve dolu bir etkinlik için 2 bekleme listesi kaydını ekler. Veritabanını başlangıç durumuna döndürmek için istediğiniz zaman tekrar çalıştırabilirsiniz.
 
 ## Çalıştırma
 
