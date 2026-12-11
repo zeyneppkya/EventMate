@@ -74,13 +74,34 @@ Bu komut `data/eventmate.db` dosyasını (veya `.env` içindeki `DB_PATH`) silip
 
 ## Çalıştırma
 
-_Henüz eklenmedi._
+### MCP sunucusu
+
+```cmd
+python -m eventmate.mcp_server.server
+```
+
+Sunucu stdio üzerinden çalışır: bir MCP istemcisinin (agent ya da Inspector) onu alt süreç olarak başlatması beklenir. Elle başlatınca ekranda bir şey görünmez, `Ctrl+C` ile kapatılır.
+
+### Araçları elle denemek (MCP Inspector)
+
+```cmd
+.venv\Scripts\activate
+npx @modelcontextprotocol/inspector python -m eventmate.mcp_server.server
+```
+
+Tarayıcıda açılan Inspector'da **Connect** → **Tools** → **List Tools** ile 5 aracı görebilir, parametre girip çağırabilirsiniz.
+
+- Node.js gerekir (`npx`). İlk çalıştırmada Inspector paketi npm'den indirilir.
+- Neden `mcp dev` değil? SDK dokümantasyonu `uv run mcp dev server.py` komutunu gösteriyor. Ama bu komut `mcp` exe'sini çağırıyor (Windows Device Guard engelliyor). Ayrıca sunucuyu projemizin kurulu olmadığı ayrı bir `uv` ortamında başlatıyor. SDK 2.3.0'da `python -m mcp` da yok (paketin `__main__` modülü bulunmuyor). Inspector'a sunucu komutunu doğrudan vermek bu sorunların hepsini aşıyor.
 
 ## Testler
 
 ```cmd
 python -m pytest
 ```
+
+- `tests/unit`: veritabanı ve repository testleri.
+- `tests/integration`: sunucuyu alt süreç olarak başlatıp MCP Client ile stdio üzerinden 5 aracı çağıran testler.
 
 ## Teknolojiler
 
