@@ -20,3 +20,4 @@ __pycache__/
 # Paket kurulumu (python -m pip install -e .) ile oluşan klasörler
 *.egg-info/
 build/
+
