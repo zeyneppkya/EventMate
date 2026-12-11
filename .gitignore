@@ -1,0 +1,19 @@
+# Sanal ortam
+.venv/
+
+# Gizli bilgiler (API anahtarı)
+.env
+
+# Veritabanı dosyası (seed.py ile yeniden oluşturulur)
+*.db
+
+# Python önbellek dosyaları
+__pycache__/
+*.pyc
+
+# Test önbelleği
+.pytest_cache/
+
+# VS Code ayarları
+.vscode/
+
