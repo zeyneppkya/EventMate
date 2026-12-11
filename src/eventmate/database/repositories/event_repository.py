@@ -65,16 +65,6 @@ def search_events(
     return [dict(row) for row in conn.execute(sql, params)]
 
 
-def get_remaining_capacity(conn: sqlite3.Connection, event_id: int) -> dict | None:
-    row = conn.execute(
-        """SELECT event_id, title, status, capacity, sold_tickets,
-                  capacity - sold_tickets AS remaining
-           FROM events WHERE event_id = ?""",
-        (event_id,),
-    ).fetchone()
-    return dict(row) if row else None
-
-
 def find_similar_events(
     conn: sqlite3.Connection, event_id: int, days_window: int = 7, limit: int = 5
 ) -> list[dict] | None:

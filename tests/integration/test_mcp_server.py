@@ -13,21 +13,10 @@ import pytest
 from mcp import Client, StdioServerParameters
 
 from eventmate.database.connection import PROJECT_ROOT
-from eventmate.database.seed import seed
 
 pytestmark = pytest.mark.anyio
 
 TOOL_NAMES = {"etkinlik_ara", "kontenjan_kontrol", "bilet_al", "bekleme_listesine_ekle", "benzer_etkinlik_oner"}
-
-
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
-@pytest.fixture
-def db_path(tmp_path) -> Path:
-    return seed(tmp_path / "integration.db")
 
 
 @asynccontextmanager
@@ -70,6 +59,18 @@ async def test_list_tools_returns_five_tools_with_descriptions(db_path):
     assert "kontenjan_kontrol" in tools["bilet_al"].description
     assert "onay" in tools["bilet_al"].description
     assert set(tools["bilet_al"].input_schema["required"]) == {"etkinlik_id", "kullanici_id"}
+
+
+async def test_tool_annotations(db_path):
+    async with connect(db_path) as client:
+        tools = {t.name: t.annotations for t in (await client.list_tools()).tools}
+
+    for name in ("etkinlik_ara", "kontenjan_kontrol", "benzer_etkinlik_oner"):
+        assert tools[name].read_only_hint is True
+    assert tools["bilet_al"].read_only_hint is False
+    assert tools["bilet_al"].destructive_hint is True
+    assert tools["bekleme_listesine_ekle"].read_only_hint is False
+    assert tools["bekleme_listesine_ekle"].destructive_hint is False
 
 
 # --- etkinlik_ara ---

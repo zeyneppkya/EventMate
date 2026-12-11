@@ -40,10 +40,9 @@ def test_search_limit(conn):
     assert len(repo.search_events(conn, limit=2)) == 2
 
 
-def test_get_remaining_capacity(conn):
-    assert repo.get_remaining_capacity(conn, 2)["remaining"] == 0
-    assert repo.get_remaining_capacity(conn, 3)["remaining"] == 1
-    assert repo.get_remaining_capacity(conn, 999) is None
+def test_get_event_by_id_remaining_for_full_and_last_seat(conn):
+    assert repo.get_event_by_id(conn, 2)["remaining"] == 0
+    assert repo.get_event_by_id(conn, 3)["remaining"] == 1
 
 
 def test_find_similar_prefers_same_category_and_city(conn):
