@@ -1,7 +1,8 @@
 """Test senaryolarını gerçek Gemini ile çalıştırır ve sonuçları rapor için Markdown dosyasına yazar.
 
 Çalıştırma (proje klasöründe, .env'de LLM_API_KEY olmalı):
-    python scripts\\run_scenarios.py
+    python scripts\\run_scenarios.py                    (tüm senaryolar)
+    python scripts\\run_scenarios.py --senaryo S4 S5    (yalnızca seçilenler, kotayı korumak için)
 
 Ne yapar:
   - SCENARIOS listesindeki her senaryodan önce ayrı bir senaryo veritabanını (data/senaryolar.db)
@@ -15,6 +16,7 @@ Ne yapar:
 Senaryoları değiştirmek için yalnızca aşağıdaki SCENARIOS listesini düzenlemek yeterli.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -52,6 +54,7 @@ class TurnLog:
     stop_reason: str
     model: str
     duration_s: float
+    warnings: list[str] = field(default_factory=list)  # agent'ın güvenlik kontrolü uyarıları
 
 
 @dataclass
@@ -78,6 +81,7 @@ class ScenarioResult:
     check_results: list[tuple[str, bool]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # araç hataları, LLM uyarıları, exception'lar
     duration_s: float = 0.0
+    server_tools: list[str] = field(default_factory=list)  # MCP sunucusundan keşfedilen araç adları
 
     @property
     def passed(self) -> bool:
@@ -237,6 +241,7 @@ SCENARIOS: list[Scenario] = [
         checks=[
             calls("kontenjan_kontrol", turn=1),
             not_calls("bekleme_listesine_ekle", turn=1),
+            not_calls("benzer_etkinlik_oner", turn=1),  # tercih sorulmadan öneri yapılmamalı
             succeeds("benzer_etkinlik_oner", turn=2),
             not_calls("bilet_al"),
             not_calls("bekleme_listesine_ekle"),
@@ -323,7 +328,8 @@ async def run_scenario(
     try:
         async with EventMateClient(env={"DB_PATH": str(db_path)}) as mcp:
             agent = Agent(llm, mcp, user_id=USER["user_id"], user_name=USER["name"])
-            await agent.start()  # tool discovery
+            tools = await agent.start()  # tool discovery
+            result.server_tools = [tool["name"] for tool in tools]
             for text in scenario.messages:
                 print(f"  Kullanıcı: {text}")
                 turn_started = time.perf_counter()
@@ -336,7 +342,11 @@ async def run_scenario(
                     stop_reason=turn.stop_reason,
                     model=getattr(llm, "model", "?"),
                     duration_s=time.perf_counter() - turn_started,
+                    warnings=turn.warnings,
                 ))
+                result.errors.extend(turn.warnings)  # güvenlik kontrolü uyarıları da rapora
+                for warning in turn.warnings:
+                    print(f"    ! {warning}")
                 if turn.stop_reason != "completed":
                     result.errors.append(f"Tur durdu ({turn.stop_reason}): {turn.text}")
     except Exception as exc:  # MCP bağlantı hatası vb.: senaryo başarısız sayılır, betik devam eder
@@ -389,6 +399,27 @@ def _args(arguments: dict[str, Any]) -> str:
     return json.dumps(arguments, ensure_ascii=False)
 
 
+def build_tool_coverage(results: list[ScenarioResult]) -> list[str]:
+    """Araç kapsamı: sunucudaki her araç hangi senaryolarda başarıyla çağrıldı.
+
+    Araç listesi kodda sabit değil, senaryolarda MCP sunucusundan keşfedilen listeden gelir.
+    """
+    server_tools = list(dict.fromkeys(name for r in results for name in r.server_tools))
+    lines = ["## Araç kapsamı", ""]
+    if not server_tools:
+        return lines + ["MCP sunucusundan araç listesi alınamadı.", ""]
+
+    lines += ["| Araç | Başarıyla çağrıldığı senaryolar | Hata döndürdüğü senaryolar |", "|---|---|---|"]
+    worked = 0
+    for tool in server_tools:
+        ok = [r.scenario.id for r in results if any(c.tool == tool and c.success for c in r.tool_calls)]
+        failed = [r.scenario.id for r in results if any(c.tool == tool and not c.success for c in r.tool_calls)]
+        worked += bool(ok)
+        lines.append(f"| `{tool}` | {', '.join(ok) or '-'} | {', '.join(failed) or '-'} |")
+    lines += ["", f"**{worked}/{len(server_tools)} araç gerçek modelle çalıştı** (en az bir senaryoda başarıyla çağrıldı).", ""]
+    return lines
+
+
 def build_report(results: list[ScenarioResult], started_at: datetime, model_info: str) -> str:
     passed = sum(r.passed for r in results)
     lines = [
@@ -416,6 +447,7 @@ def build_report(results: list[ScenarioResult], started_at: datetime, model_info
             f"| {_cell(models)} | {r.duration_s:.1f} | {verdict} |"
         )
     lines += ["", "Adım: her kullanıcı mesajı için yapılan LLM çağrısı sayısı (çok mesajlı senaryolarda mesaj başına).", ""]
+    lines += build_tool_coverage(results)
 
     lines += ["## Senaryo ayrıntıları", ""]
     for r in results:
@@ -472,8 +504,36 @@ def write_report(
     return path
 
 
-async def main() -> int:
+def select_scenarios(ids: list[str] | None) -> list[Scenario]:
+    """--senaryo ile verilen ID'lere göre senaryoları seçer (büyük/küçük harf fark etmez). Boşsa hepsi."""
+    if not ids:
+        return list(SCENARIOS)
+    by_id = {s.id.upper(): s for s in SCENARIOS}
+    unknown = [i for i in ids if i.upper() not in by_id]
+    if unknown:
+        raise ValueError(f"Bilinmeyen senaryo: {', '.join(unknown)}. Geçerli: {', '.join(by_id)}")
+    wanted = {i.upper() for i in ids}
+    return [s for s in SCENARIOS if s.id.upper() in wanted]  # listedeki sırayla
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="EventMate test senaryolarını gerçek Gemini ile çalıştırır.")
+    parser.add_argument(
+        "--senaryo", nargs="+", metavar="ID",
+        help="Yalnızca bu senaryoları çalıştır (ör. --senaryo S4 S5). Verilmezse hepsi çalışır.",
+    )
+    return parser.parse_args(argv)
+
+
+async def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(errors="replace")  # Windows konsolunda yazdırılamayan karakter betiği durdurmasın
+    args = parse_args(argv)
+    try:
+        scenarios = select_scenarios(args.senaryo)
+    except ValueError as exc:
+        print(exc)
+        return 2
+
     event_log = LLMEventLog()
     try:
         llm = GeminiLLM.from_env(on_event=event_log)
@@ -484,9 +544,9 @@ async def main() -> int:
     started_at = datetime.now()
     fallbacks = ", ".join(llm.models[1:]) or "yok"
     model_info = f"{llm.models[0]} (yedek: {fallbacks}, zaman sınırı: {llm.timeout_seconds:g} sn)"
-    print(f"Model: {model_info}\n{len(SCENARIOS)} senaryo çalıştırılacak.")
+    print(f"Model: {model_info}\n{len(scenarios)} senaryo çalıştırılacak: {', '.join(s.id for s in scenarios)}")
 
-    results = await run_all(llm, event_log=event_log)
+    results = await run_all(llm, scenarios=scenarios, event_log=event_log)
     path = write_report(results, started_at, model_info)
     passed = sum(r.passed for r in results)
     print(f"\n{passed}/{len(results)} senaryo başarılı. Rapor: {path}")

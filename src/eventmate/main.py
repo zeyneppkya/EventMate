@@ -94,6 +94,8 @@ async def chat() -> None:
 
             with console.status("Düşünüyorum..."):
                 result = await agent.run_turn(text, on_tool_call=show_tool_call)
+            for warning in result.warnings:  # güvenlik kontrolü uyarıları
+                show_llm_event(warning)
 
             footer = f"{result.steps} adım, {len(result.tool_calls)} araç çağrısı, model: {llm.model}"
             if result.stop_reason != "completed":

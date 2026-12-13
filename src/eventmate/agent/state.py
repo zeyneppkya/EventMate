@@ -53,9 +53,11 @@ class AgentState:
     messages: list[Message] = field(default_factory=list)  # konuşma geçmişi (tüm turlar)
     turn_tool_calls: list[ToolCallRecord] = field(default_factory=list)  # yalnızca bu turdaki araç çağrıları
     step_count: int = 0  # bu turda yapılan LLM çağrısı sayısı
+    turn_warnings: list[str] = field(default_factory=list)  # bu turdaki güvenlik kontrolü uyarıları
 
     def start_turn(self, user_text: str) -> None:
         """Yeni kullanıcı mesajı: turluk sayaçlar sıfırlanır, geçmiş korunur."""
         self.turn_tool_calls = []
+        self.turn_warnings = []
         self.step_count = 0
         self.messages.append(Message(role="user", text=user_text))

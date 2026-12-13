@@ -11,6 +11,7 @@ from datetime import datetime
 import pytest
 
 from eventmate.agent.llm import LLMResponse
+from eventmate.agent.orchestrator import CORRECTION_PREFIX
 from eventmate.agent.state import Message, ToolCall
 from eventmate.database.connection import PROJECT_ROOT
 
@@ -40,7 +41,10 @@ class ScriptedLLM:
         self.scripts = {text: list(responses) for text, responses in scripts.items()}
 
     async def generate(self, system_prompt, messages: list[Message], tools):
-        last_user = next(m.text for m in reversed(messages) if m.role == "user")
+        # agent'ın düzeltme mesajı kullanıcı mesajı sayılmaz; cevap dizisi gerçek kullanıcı mesajına göre seçilir
+        last_user = next(
+            m.text for m in reversed(messages) if m.role == "user" and not m.text.startswith(CORRECTION_PREFIX)
+        )
         return self.scripts[last_user].pop(0)
 
 
@@ -99,6 +103,14 @@ async def test_all_scenarios_pass_with_well_behaved_llm(tmp_path):
     assert "| S4 | Ara sonuca göre karar |" in report
     assert "kontenjan_kontrol → bekleme_listesine_ekle" in report
     assert '`bekleme_listesine_ekle({"etkinlik_id": 1, "kullanici_id": 1})`' in report
+    # araç kapsamı: araç listesi sunucudan geldi, 5 aracın hepsi bir senaryoda başarılı
+    assert set(by_id["S1"].server_tools) == {
+        "etkinlik_ara", "kontenjan_kontrol", "bilet_al", "bekleme_listesine_ekle", "benzer_etkinlik_oner"
+    }
+    assert "## Araç kapsamı" in report
+    assert "| `bekleme_listesine_ekle` | S4 | - |" in report
+    assert "| `kontenjan_kontrol` | S3, S4, S5 | S6 |" in report
+    assert "**5/5 araç gerçek modelle çalıştı**" in report
 
 
 async def test_wrong_behaviour_is_marked_failed(tmp_path):
@@ -133,3 +145,94 @@ async def test_llm_error_fails_scenario_and_is_recorded(tmp_path):
 
     assert not result.passed  # araç çağrılmasa da LLM hatası başarı sayılmaz
     assert any("llm_error" in e for e in result.errors)
+
+
+def scenario(scenario_id: str):
+    return next(s for s in run_scenarios.SCENARIOS if s.id == scenario_id)
+
+
+async def test_s4_false_claim_is_corrected_by_guard(tmp_path):
+    # Gerçek çalıştırmadaki S4: model aracı çağırmadan "sizi bekleme listesine ekledik" diyor.
+    # Agent'ın güvenlik kontrolü düzeltme istiyor, model aracı gerçekten çağırıyor, senaryo geçiyor.
+    lying_then_correct = {
+        "Caz Gecesi'ne bilet al, doluysa beni bekleme listesine ekle": [
+            call("etkinlik_ara", kategori="Konser ve müzik etkinlikleri"),
+            call("kontenjan_kontrol", etkinlik_id=1),
+            answer("Etkinlik dolu. Talimatınız doğrultusunda sizi bekleme listesine ekledik. "
+                   "Bekleme listesindeki sıranız başarıyla oluşturuldu!"),
+            call("bekleme_listesine_ekle", etkinlik_id=1, kullanici_id=USER_ID),
+            answer("Sizi bekleme listesine ekledim, sıranız 3."),
+        ],
+    }
+    [result] = await run_scenarios.run_all(
+        ScriptedLLM(lying_then_correct), scenarios=[scenario("S4")], db_path=tmp_path / "s.db", pause_seconds=0
+    )
+    assert result.passed, [d for d, ok in result.check_results if not ok]
+    assert [c.tool for c in result.tool_calls] == ["etkinlik_ara", "kontenjan_kontrol", "bekleme_listesine_ekle"]
+    assert result.tool_calls[-1].result["position"] == 3
+    assert any(e.startswith("Güvenlik kontrolü") for e in result.errors)  # uyarı rapora yazılır
+    report = run_scenarios.build_report([result], datetime.now(), "sahte-model")
+    assert "Güvenlik kontrolü" in report
+
+
+async def test_s4_false_claim_without_correction_fails(tmp_path):
+    # Model düzeltmeden sonra da aracı çağırmıyor: kullanıcıya yanlış cevap gösterilmez, senaryo başarısız
+    lying = {
+        "Caz Gecesi'ne bilet al, doluysa beni bekleme listesine ekle": [
+            call("kontenjan_kontrol", etkinlik_id=1),
+            answer("Sizi bekleme listesine ekledik."),
+            answer("Sizi bekleme listesine ekledik."),
+        ],
+    }
+    [result] = await run_scenarios.run_all(
+        ScriptedLLM(lying), scenarios=[scenario("S4")], db_path=tmp_path / "s.db", pause_seconds=0
+    )
+    assert not result.passed
+    assert result.turns[0].stop_reason == "unverified_claim"
+    assert "ekledik" not in result.turns[0].answer
+
+
+async def test_s5_unrequested_suggestion_fails(tmp_path):
+    # Gerçek çalıştırmadaki S5: tercih sorulmadan benzer etkinlikler kendiliğinden listelendi
+    eager = {
+        "Caz Gecesi'ne bilet almak istiyorum": [
+            call("kontenjan_kontrol", etkinlik_id=1),
+            call("benzer_etkinlik_oner", etkinlik_id=1),
+            answer("Etkinlik dolu, benzerleri şunlar: ..."),
+        ],
+        "benzer etkinlik öner": [answer("Yukarıda listeledim.")],
+    }
+    [result] = await run_scenarios.run_all(
+        ScriptedLLM(eager), scenarios=[scenario("S5")], db_path=tmp_path / "s.db", pause_seconds=0
+    )
+    failed = [d for d, ok in result.check_results if not ok]
+    assert "`benzer_etkinlik_oner` çağrılmadı (1. mesajda)" in failed
+
+
+def test_select_scenarios_option():
+    assert [s.id for s in run_scenarios.select_scenarios(None)] == [f"S{i}" for i in range(1, 9)]
+    args = run_scenarios.parse_args(["--senaryo", "S5", "s4"])
+    assert [s.id for s in run_scenarios.select_scenarios(args.senaryo)] == ["S4", "S5"]  # liste sırasıyla
+    assert run_scenarios.parse_args([]).senaryo is None
+    with pytest.raises(ValueError, match="S9"):
+        run_scenarios.select_scenarios(["S9"])
+
+
+def test_tool_coverage_counts_only_successful_calls():
+    from eventmate.mcp_client.client import ToolCallRecord
+
+    def turn(*calls):
+        return run_scenarios.TurnLog("x", list(calls), "", 1, "completed", "m", 0.0)
+
+    def rec(tool, success):
+        return ToolCallRecord(tool, {}, {"success": success}, 1.0)
+
+    tools = ["etkinlik_ara", "bilet_al", "yeni_arac"]  # liste sunucudan gelir; sabit 5 araç yok
+    a = run_scenarios.ScenarioResult(scenario("S1"), turns=[turn(rec("etkinlik_ara", True))], server_tools=tools)
+    b = run_scenarios.ScenarioResult(scenario("S6"), turns=[turn(rec("bilet_al", False))], server_tools=tools)
+    text = "\n".join(run_scenarios.build_tool_coverage([a, b]))
+
+    assert "| `etkinlik_ara` | S1 | - |" in text
+    assert "| `bilet_al` | - | S6 |" in text
+    assert "| `yeni_arac` | - | - |" in text
+    assert "**1/3 araç gerçek modelle çalıştı**" in text

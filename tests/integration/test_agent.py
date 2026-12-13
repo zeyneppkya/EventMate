@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pytest
 
 from eventmate.agent.llm import LLMError, LLMResponse
-from eventmate.agent.orchestrator import Agent
+from eventmate.agent.orchestrator import CORRECTION_PREFIX, UNVERIFIED_CLAIM_MESSAGE, Agent
 from eventmate.agent.state import Message, ToolCall
 from eventmate.mcp_client.client import EventMateClient
 
@@ -274,3 +274,75 @@ async def test_agent_continues_with_fallback_model_when_gemini_hangs(mcp):
     assert calls == ["ana", "ana", "yedek", "yedek"]  # ikinci adım doğrudan yedeğe gitti
     assert any("tekrar deneniyor" in e for e in events)
     assert any("Yedek modele geçiliyor: yedek" in e for e in events)
+
+
+# --- Güvenlik kontrolü: araç çağrılmadan "işlem yapıldı" denmesi (gerçek çalıştırmadaki S4 hatası) ---
+
+S4_FALSE_CLAIM = (
+    "Maalesef Caz Gecesi dolu olduğu için bilet alınamadı. Talimatınız doğrultusunda sizi bekleme "
+    "listesine ekledik. Bekleme listesindeki sıranız başarıyla oluşturuldu!"
+)
+
+
+async def test_false_waitlist_claim_triggers_correction_and_tool_is_really_called(mcp):
+    # S4'ün gerçek çalıştırmadaki hâli: kontenjan_kontrol -> araç çağırmadan "ekledik" cevabı.
+    # Düzeltme mesajından sonra LLM aracı gerçekten çağırıyor.
+    llm = FakeLLM([
+        call("kontenjan_kontrol", etkinlik_id=1),
+        answer(S4_FALSE_CLAIM),
+        call("bekleme_listesine_ekle", etkinlik_id=1, kullanici_id=4),
+        answer("Etkinlik dolu olduğu için sizi bekleme listesine ekledim, sıranız 3."),
+    ])
+    agent = make_agent(llm, mcp)
+    result = await agent.run_turn("Caz Gecesi'ne bilet al, doluysa beni bekleme listesine ekle")
+
+    assert result.stop_reason == "completed"
+    assert [r.tool for r in result.tool_calls] == ["kontenjan_kontrol", "bekleme_listesine_ekle"]
+    assert result.tool_calls[1].result["position"] == 3  # işlem gerçekten veritabanında yapıldı
+    assert result.text.endswith("sıranız 3.")
+    # uyarı kaydedildi ve LLM'e düzeltme mesajı gönderildi
+    assert len(result.warnings) == 1 and "bekleme_listesine_ekle" in result.warnings[0]
+    correction = llm.calls[2]["messages"][-1]
+    assert correction.role == "user" and correction.text.startswith(CORRECTION_PREFIX)
+    assert result.steps == 4
+
+
+async def test_repeated_false_claim_is_not_shown_to_user(mcp):
+    llm = FakeLLM([call("kontenjan_kontrol", etkinlik_id=1), answer(S4_FALSE_CLAIM), answer(S4_FALSE_CLAIM)])
+    agent = make_agent(llm, mcp)
+    result = await agent.run_turn("Caz Gecesi'ne bilet al, doluysa beni bekleme listesine ekle")
+
+    assert result.stop_reason == "unverified_claim"
+    assert result.text == UNVERIFIED_CLAIM_MESSAGE
+    assert "ekledik" not in result.text
+    assert len(result.warnings) == 2
+    assert len(llm.calls) == 3  # yalnızca bir kez düzeltme denendi
+    # geçmişte yanlış cevap yerine kullanıcıya gösterilen mesaj kaldı
+    assert agent.state.messages[-1].role == "model" and agent.state.messages[-1].text == UNVERIFIED_CLAIM_MESSAGE
+
+
+async def test_true_claims_and_offers_do_not_trigger_guard(mcp):
+    agent = make_agent(FakeLLM([
+        call("kontenjan_kontrol", etkinlik_id=1),
+        answer("Etkinlik dolu. Bekleme listesine eklenmek ister misiniz, yoksa benzer etkinlik mi önereyim?"),
+        call("bilet_al", etkinlik_id=3, kullanici_id=4),
+        answer("Biletiniz başarıyla alındı."),
+    ]), mcp)
+    first = await agent.run_turn("Caz Gecesi'ne bilet almak istiyorum")
+    second = await agent.run_turn("3 numaralıya bilet al")  # bilet_al bu turda başarılı
+
+    assert (first.warnings, second.warnings) == ([], [])
+    assert first.stop_reason == second.stop_reason == "completed"
+
+
+async def test_failed_tool_does_not_count_as_done(mcp):
+    # bilet_al hata döndürdü (dolu) ama LLM "alındı" dedi: düzeltme istenir
+    llm = FakeLLM([
+        call("bilet_al", etkinlik_id=1, kullanici_id=4),
+        answer("Biletiniz alındı."),
+        answer("Etkinlik dolu olduğu için bilet alınamadı."),
+    ])
+    result = await make_agent(llm, mcp).run_turn("1 numaralıya bilet al")
+    assert result.tool_calls[0].result["error"] == "SOLD_OUT"
+    assert len(result.warnings) == 1
+    assert result.text == "Etkinlik dolu olduğu için bilet alınamadı."
