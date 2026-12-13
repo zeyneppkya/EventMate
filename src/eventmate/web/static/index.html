@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventMate</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --border: #dde1e6; --text: #1f2328; --muted: #656d76;
+    --accent: #2f6feb; --user: #e8f0fe; --ok: #1a7f37; --ok-bg: #eef9f0; --err: #cf222e; --err-bg: #fdf0f0;
+    --warn: #9a6700; --warn-bg: #fff8e1;
+  }
+  * { box-sizing: border-box; }
+  /* Sayfa ekran yüksekliğine sabit: sayfanın kendisi kaymaz, yalnızca .scroll alanları kayar */
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text);
+         display: flex; flex-direction: column; font-size: 15px; height: 100vh; height: 100dvh; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel);
+           border-bottom: 1px solid var(--border); flex-wrap: wrap; flex-shrink: 0; }
+  header h1 { margin: 0; font-size: 22px; }
+  header .model { color: var(--muted); font-size: 13px; flex: 1; }
+  header label { font-size: 14px; }
+  select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { background: #f0f2f4; }
+  button:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { background: #2559c7; }
+  main { flex: 1; display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: minmax(0, 1fr);
+         gap: 16px; padding: 16px 20px; min-height: 0; overflow: hidden; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+            display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  section h2 { margin: 0; padding: 10px 16px; font-size: 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
+
+  /* Sohbet */
+  .msg { max-width: 85%; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; line-height: 1.45; }
+  .msg.user { background: var(--user); margin-left: auto; white-space: pre-wrap; }
+  .msg.bot { background: #f6f8fa; border: 1px solid var(--border); }
+  .msg.bot h3, .msg.bot h4 { margin: 6px 0 4px; font-size: 15px; }
+  .msg.bot ul { margin: 4px 0; padding-left: 20px; }
+  .msg.bot p { margin: 4px 0; }
+  .msg .who { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+  .msg .meta { margin-top: 8px; font-size: 12px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 5px; }
+  .msg.system { background: none; color: var(--muted); font-size: 13px; text-align: center; max-width: 100%; }
+  .status { padding: 6px 16px; font-size: 13px; color: var(--muted); min-height: 28px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  .status.active::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+                           border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
+  .status.retry { color: var(--warn); }
+  @keyframes pulse { 50% { opacity: .2; } }
+  form { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  textarea { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+             resize: none; height: 42px; }
+
+  /* Agent'ın adımları */
+  .group { margin-bottom: 16px; }
+  .group-title { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  .card { border: 1px solid var(--border); border-left-width: 4px; border-radius: 6px; padding: 7px 10px;
+          margin-bottom: 6px; font-size: 13px; }
+  .card.ok { border-left-color: var(--ok); background: var(--ok-bg); }
+  .card.err { border-left-color: var(--err); background: var(--err-bg); }
+  .card.warn { border-left-color: var(--warn); background: var(--warn-bg); color: var(--warn); }
+  .card.think { border-left-color: var(--accent); color: var(--muted); }
+  .card .head { display: flex; justify-content: space-between; gap: 8px; }
+  .card .name { font-weight: 600; font-family: Consolas, monospace; }
+  .card .dur { color: var(--muted); white-space: nowrap; }
+  .card .args { font-family: Consolas, monospace; font-size: 12px; color: #444; margin: 3px 0; word-break: break-all; }
+  .card .badge { font-weight: 600; }
+  .card.ok .badge { color: var(--ok); }
+  .card.err .badge { color: var(--err); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .card.info { border-left-color: var(--accent); background: #f3f7ff; margin-bottom: 16px; }
+  .card.info .title { font-weight: 600; margin-bottom: 4px; }
+  .card.info ul { margin: 0; padding-left: 18px; }
+  .card.info li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EventMate</h1>
+  <label>Demo kullanıcısı:
+    <select id="user"></select>
+  </label>
+  <span class="model" id="model">Model: yükleniyor...</span>
+  <button id="new-chat">Yeni sohbet</button>
+  <button id="reset">Veritabanını sıfırla</button>
+</header>
+
+<main>
+  <section>
+    <h2>Sohbet</h2>
+    <div class="scroll" id="chat"></div>
+    <div class="status" id="status"></div>
+    <form id="form">
+      <textarea id="input" placeholder="Mesajınızı yazın ve Enter'a basın (alt satır için Shift+Enter)"></textarea>
+      <button class="primary" id="send" type="submit">Gönder</button>
+    </form>
+  </section>
+  <section>
+    <h2>Agent'ın adımları</h2>
+    <div class="scroll" id="steps"><p class="empty">Henüz adım yok. Bir mesaj gönderin.</p></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const chat = $("chat"), steps = $("steps"), statusBox = $("status"), input = $("input");
+let busy = false, turnNo = 0, fallbacks = [], tools = [];
+let statusText = "", statusSince = 0, statusTimer = null;
+
+const STOP_REASONS = {
+  max_steps: "adım sınırına ulaşıldı",
+  llm_error: "Gemini hatası",
+  unverified_claim: "güvenlik kontrolü cevabı engelledi",
+};
+
+function escapeHtml(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// Gemini cevaplarındaki basit Markdown'u (başlık, kalın, liste) HTML'e çevirir; önce her şey escape edilir.
+function renderMarkdown(text) {
+  const lines = escapeHtml(text).split("\n");
+  let html = "", inList = false;
+  for (let line of lines) {
+    line = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    const item = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    if (item) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += `<li>${item[1]}</li>`;
+      continue;
+    }
+    if (inList) { html += "</ul>"; inList = false; }
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) html += `<h4>${heading[1]}</h4>`;
+    else if (line.trim()) html += `<p>${line}</p>`;
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+function scrollDown(el) { el.scrollTop = el.scrollHeight; }
+
+function addMessage(kind, html, meta) {
+  const div = document.createElement("div");
+  div.className = `msg ${kind}`;
+  const who = kind === "user" ? "Siz" : kind === "bot" ? "EventMate" : "";
+  div.innerHTML = (who ? `<div class="who">${who}</div>` : "") + html + (meta ? `<div class="meta">${meta}</div>` : "");
+  chat.appendChild(div);
+  scrollDown(chat);
+}
+
+// Durum satırı: son olaydan beri geçen süreyi her saniye günceller (ekran donmuş görünmesin)
+function setStatus(text, kind = "active") {
+  statusText = text;
+  statusSince = Date.now();
+  statusBox.className = `status ${text ? kind : ""}`;
+  clearInterval(statusTimer);
+  const draw = () => {
+    const sec = Math.floor((Date.now() - statusSince) / 1000);
+    statusBox.textContent = statusText ? `${statusText}${sec >= 2 ? ` (${sec} sn)` : ""}` : "";
+  };
+  draw();
+  if (text) statusTimer = setInterval(draw, 1000);
+}
+
+function setBusy(value) {
+  busy = value;
+  for (const id of ["send", "input", "user", "new-chat", "reset"]) $(id).disabled = value;
+  if (!value) input.focus();
+}
+
+function newGroup(message) {
+  const empty = steps.querySelector(".empty");
+  if (empty) empty.remove();
+  const group = document.createElement("div");
+  group.className = "group";
+  group.innerHTML = `<div class="group-title">Mesaj ${turnNo}: "${escapeHtml(message)}"</div>`;
+  steps.appendChild(group);
+  scrollDown(steps);
+  return group;
+}
+
+function addCard(group, cls, html) {
+  const card = document.createElement("div");
+  card.className = `card ${cls}`;
+  card.innerHTML = html;
+  group.appendChild(card);
+  scrollDown(steps);
+  return card;
+}
+
+function toolCard(group, e) {
+  const badge = e.success ? "başarılı" : `hata${e.error ? ": " + escapeHtml(e.error) : ""}`;
+  addCard(group, e.success ? "ok" : "err", `
+    <div class="head"><span><b>${e.index}.</b> <span class="name">${escapeHtml(e.tool)}</span>
+      <span class="badge">(${badge})</span></span><span class="dur">${e.duration_ms} ms</span></div>
+    <div class="args">${escapeHtml(JSON.stringify(e.arguments))}</div>
+    <div>→ ${escapeHtml(e.summary)}</div>`);
+}
+
+function showModel(model) {
+  $("model").textContent = `Model: ${model}` + (fallbacks.length ? ` (yedek: ${fallbacks.join(", ")})` : "");
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Sunucu hatası (${res.status})`);
+  return data;
+}
+
+// Sağ panelin en üstündeki başlangıç kartı: MCP sunucusundan keşfedilen araçlar (liste sunucudan gelir)
+function toolsCard() {
+  const items = tools.map((t) => `<li><span class="name">${escapeHtml(t.name)}</span>: ${escapeHtml(t.description)}</li>`).join("");
+  return `<div class="card info"><div class="title">MCP sunucusundan keşfedilen araçlar (${tools.length})</div><ul>${items}</ul></div>`;
+}
+
+// Yeni sohbet: ekran temizlenir, sağda araç kartı, solda sade karşılama gösterilir
+function clearScreen(info, note) {
+  tools = info.tools;
+  chat.innerHTML = "";
+  steps.innerHTML = toolsCard() + '<p class="empty">Henüz adım yok. Bir mesaj gönderin.</p>';
+  turnNo = 0;
+  if (note) addMessage("system", escapeHtml(note));
+  addMessage("bot", `<p>${escapeHtml(info.greeting)}</p>`);
+}
+
+async function loadInfo() {
+  const info = await (await fetch("/api/info")).json();
+  fallbacks = info.fallbacks;
+  showModel(info.model);
+  $("user").innerHTML = info.users.map((u) =>
+    `<option value="${u.user_id}" ${u.user_id === info.user_id ? "selected" : ""}>${u.user_id} - ${escapeHtml(u.name)}</option>`).join("");
+  clearScreen(info);
+}
+
+async function newChat() {
+  try {
+    clearScreen(await postJson("/api/new-chat", { user_id: Number($("user").value) }), "Yeni sohbet başladı.");
+  } catch (err) { addMessage("system", escapeHtml(err.message)); }
+}
+
+async function resetDatabase() {
+  if (!confirm("Veritabanı başlangıç durumuna dönecek (alınan biletler ve bekleme listesi kayıtları silinir) ve yeni sohbet başlayacak. Devam edilsin mi?")) return;
+  setBusy(true);
+  try {
+    const data = await postJson("/api/reset", {});
+    clearScreen(data, data.message);
+  } catch (err) { addMessage("system", escapeHtml(err.message)); }
+  setBusy(false);
+}
+
+// Mesaj gönderir ve SSE akışını okur: her olay geldiği anda ekrana yansır.
+async function send(message) {
+  turnNo += 1;
+  addMessage("user", escapeHtml(message));
+  const group = newGroup(message);
+  setBusy(true);
+  setStatus("Gönderiliyor...");
+  let thinkingCard = null;
+
+  const handle = (event, data) => {
+    if (event === "thinking") {
+      setStatus(`EventMate düşünüyor (adım ${data.step}, ${data.model})`);
+      if (thinkingCard) thinkingCard.remove();
+      thinkingCard = addCard(group, "think", `Adım ${data.step}: Gemini'ye soruluyor...`);
+      return;
+    }
+    if (thinkingCard) { thinkingCard.remove(); thinkingCard = null; }
+    if (event === "tool") {
+      toolCard(group, data);
+      setStatus(`${data.tool} tamamlandı, devam ediliyor...`);
+    } else if (event === "warning") {
+      addCard(group, "warn", `⚠ ${escapeHtml(data.message)}`);
+      setStatus(data.message, "active retry");
+    } else if (event === "answer") {
+      showModel(data.model);
+      let meta = `${data.steps} adım · ${data.tool_calls} araç çağrısı · model: ${escapeHtml(data.model)}`;
+      if (data.stop_reason !== "completed") meta += ` · durma nedeni: ${STOP_REASONS[data.stop_reason] || data.stop_reason}`;
+      addMessage("bot", renderMarkdown(data.text), meta);
+      if (!data.tool_calls) addCard(group, "think", "Araç çağrılmadı.");
+    } else if (event === "error") {
+      addMessage("system", escapeHtml(data.message));
+    }
+  };
+
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+    if (!res.ok) throw new Error((await res.json()).error || `Sunucu hatası (${res.status})`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {  // SSE olayları boş satırla ayrılır
+        const chunk = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        let event = "message", data = "";
+        for (const line of chunk.split("\n")) {
+          if (line.startsWith("event: ")) event = line.slice(7);
+          else if (line.startsWith("data: ")) data += line.slice(6);
+        }
+        handle(event, JSON.parse(data));
+      }
+    }
+  } catch (err) {
+    addMessage("system", `Bağlantı hatası: ${escapeHtml(err.message)}`);
+  }
+  if (thinkingCard) thinkingCard.remove();
+  setStatus("");
+  setBusy(false);
+}
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const message = input.value.trim();
+  if (!message || busy) return;
+  input.value = "";
+  send(message);
+});
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+});
+$("new-chat").addEventListener("click", newChat);
+$("user").addEventListener("change", newChat);
+$("reset").addEventListener("click", resetDatabase);
+
+loadInfo().catch((err) => addMessage("system", `Sunucuya bağlanılamadı: ${escapeHtml(err.message)}`));
+</script>
+</body>
+</html>

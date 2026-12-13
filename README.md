@@ -43,6 +43,7 @@ src/eventmate/
 ├── agent/          orchestrator, prompts, state
 ├── mcp_client/     MCP istemcisi
 ├── mcp_server/     MCP sunucusu ve araçlar
+├── web/            web arayüzü (Starlette + tek HTML sayfası)
 └── database/       bağlantı, şema, seed, repository'ler
 data/               sentetik etkinlik verisi
 tests/              unit/, integration/
@@ -73,6 +74,27 @@ python -m eventmate.database.seed
 Bu komut `data/eventmate.db` dosyasını (veya `.env` içindeki `DB_PATH`) silip yeniden oluşturur: şemayı kurar, 5 demo kullanıcı, `data/seed_events.json` içindeki 60 etkinliği ve dolu bir etkinlik için 2 bekleme listesi kaydını ekler. Veritabanını başlangıç durumuna döndürmek için istediğiniz zaman tekrar çalıştırabilirsiniz.
 
 ## Çalıştırma
+
+İki arayüzden önce `.env` dosyasında `LLM_API_KEY` olmalı ve veritabanı oluşturulmuş olmalı (`python -m eventmate.database.seed`). İki arayüz de MCP sunucusunu kendisi başlatır.
+
+### Terminal arayüzü
+
+```cmd
+python -m eventmate.main
+```
+
+Demo kullanıcısını seçip sohbet edersiniz. Her araç çağrısı ve sonucu anında ekrana yazılır. Çıkmak için `çıkış` yazın.
+
+### Web arayüzü
+
+```cmd
+python -m eventmate.web
+```
+
+Tarayıcıda **http://127.0.0.1:8000** adresini açın (yalnızca bu bilgisayardan erişilebilir, kapatmak için `Ctrl+C`).
+
+- Solda sohbet, sağda "Agent'ın adımları" paneli var. Her araç çağrısı oluştuğu anda bir kart olarak görünür: araç adı, argümanlar, sonuç özeti ve süre. Başarılı çağrılar yeşil, hatalı çağrılar kırmızı gösterilir. Tekrar deneme, yedek modele geçiş ve güvenlik kontrolü uyarıları sarı kartlardır.
+- Üstte demo kullanıcısı seçimi, kullanılan model, **Yeni sohbet** ve **Veritabanını sıfırla** düğmeleri var. Sıfırlama, seed'i çalıştırarak veritabanını başlangıç durumuna döndürür; demodan önce kullanılır.
 
 ### MCP sunucusu
 

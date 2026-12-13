@@ -57,7 +57,7 @@ GOOD_BEHAVIOUR = {
     "Akustik Pop Konseri'ne bilet almak istiyorum": [
         call("etkinlik_ara", sehir="İstanbul", kategori="Konser ve müzik etkinlikleri"),
         call("kontenjan_kontrol", etkinlik_id=3),
-        answer("Akustik Pop Konseri (ID: 3), 300 TL. Bilet alayım mı?"),
+        answer("Akustik Pop Konseri, 19 Şubat 2027, Kadıköy Sahne, 300 TL. Bilet alayım mı?"),
     ],
     "evet": [call("bilet_al", etkinlik_id=3, kullanici_id=USER_ID), answer("Biletiniz alındı.")],
     "Caz Gecesi'ne bilet al, doluysa beni bekleme listesine ekle": [

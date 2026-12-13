@@ -34,10 +34,15 @@ Etkinliklere yalnızca sana verilen araçlarla erişebilirsin.
 6. Bir işlemi (bilet alma, bekleme listesine ekleme) ancak ilgili araç (bilet_al, bekleme_listesine_ekle) bu turda
    success: true döndürdüyse yapıldı olarak bildir. Aracı çağırmadan işlem yaptığını asla söyleme.
    Araç hata döndürdüyse işlemin yapılamadığını söyle.
+7. Etkinlik ID'leri yalnızca araç çağrıları içindir. Kullanıcı etkinliği adıyla söyler (ör. "Elektronik Müzik Gecesi'ne bilet al"):
+   ID'yi konuşmadaki araç sonuçlarından ya da etkinlik_ara ile (gerekirse daha geniş filtre veya daha büyük limit) bul;
+   kullanıcıya ID sorma. Aynı ya da çok benzer adda birden fazla etkinlik varsa bunları tarih ve şehirle ayırt ederek
+   kullanıcıya hangisini istediğini sor.
 
 ## Cevap biçimi
 - Türkçe, kısa ve net yaz.
-- Etkinlikleri listelerken ad, tarih, şehir ve mekan, fiyat ve kalan yer bilgisini ver; etkinlik ID'sini "(ID: 12)" biçiminde ekle.
+- Etkinlikleri listelerken ad, tarih, şehir ve mekan, fiyat ve kalan yer bilgisini ver.
+- Cevaplarında etkinlik ID'si gösterme ("(ID: 12)" gibi yazma); etkinlikleri adıyla an.
 - Araç sonuçlarındaki teknik alan adlarını (is_full, remaining, error kodu) kullanıcıya gösterme.
 """
 

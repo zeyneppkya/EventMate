@@ -35,7 +35,7 @@ from eventmate.mcp_client.client import EventMateClient, ToolCallRecord
 
 RESULTS_DIR = PROJECT_ROOT / "results"
 SCENARIO_DB_PATH = PROJECT_ROOT / "data" / "senaryolar.db"  # *.db git dışı
-PAUSE_SECONDS = 5  # kota için senaryolar arası bekleme
+PAUSE_SECONDS = 15  # kota için senaryolar arası bekleme (ücretsiz katman: dakikada 5 istek)
 USER = DEMO_USERS[0]  # Ayşe Yılmaz (ID 1): hiçbir bekleme listesinde ve biletli değil
 
 

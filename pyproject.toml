@@ -12,6 +12,8 @@ dependencies = [
     "python-dotenv>=1.0",
     "google-genai>=3.9",
     "rich>=13",
+    "starlette>=1.0",
+    "uvicorn>=0.30",
 ]
 
 [tool.setuptools.packages.find]
@@ -19,3 +21,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "eventmate.database" = ["schema.sql"]
+"eventmate.web" = ["static/*"]

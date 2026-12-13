@@ -41,6 +41,26 @@ def summarize_result(result: dict[str, Any]) -> str:
     return "Tamamlandı"
 
 
+def short_description(description: str) -> str:
+    """Araç açıklamasının (docstring) ilk paragrafı: araç listesinde kısa açıklama olarak gösterilir."""
+    return " ".join(description.strip().split("\n\n")[0].split())
+
+
+def greeting(user_name: str) -> str:
+    """Sohbet açılışındaki sade karşılama (araç adları geçmez)."""
+    return f"Merhaba {user_name.split()[0]}! Etkinlik bulma ve bilet alma konusunda yardımcı olabilirim."
+
+
+def show_tools(tools: list[dict[str, Any]]) -> None:
+    """MCP sunucusundan keşfedilen araçları gösterir (liste sunucudan gelir, sabit değil)."""
+    table = Table(title=f"MCP sunucusundan keşfedilen araçlar ({len(tools)})", title_justify="left")
+    table.add_column("Araç", style="cyan", no_wrap=True)
+    table.add_column("Açıklama")
+    for tool in tools:
+        table.add_row(tool["name"], short_description(tool["description"]))
+    console.print(table)
+
+
 def show_tool_call(record: ToolCallRecord) -> None:
     """Her araç çağrısını anında gösterir: araç adı, argümanlar, sonuç özeti, süre."""
     args = json.dumps(record.arguments, ensure_ascii=False)
@@ -78,11 +98,9 @@ async def chat() -> None:
         agent = Agent(llm, mcp, user_id=user["user_id"], user_name=user["name"])
         tools = await agent.start()
         fallbacks = ", ".join(llm.models[1:]) or "yok"
-        console.print(
-            f"[dim]Model: {llm.model} (yedek: {fallbacks}, zaman sınırı: {llm.timeout_seconds:g} sn)\n"
-            f"MCP araçları: {', '.join(t['name'] for t in tools)}[/dim]"
-        )
-        console.print(f"Merhaba {user['name']}! Çıkmak için [bold]çıkış[/bold] yazın.\n")
+        console.print(f"[dim]Model: {llm.model} (yedek: {fallbacks}, zaman sınırı: {llm.timeout_seconds:g} sn)[/dim]")
+        show_tools(tools)
+        console.print(f"\n{greeting(user['name'])} Çıkmak için [bold]çıkış[/bold] yazın.\n")
 
         while True:
             text = (await asyncio.to_thread(console.input, "[bold green]Siz[/bold green]: ")).strip()
