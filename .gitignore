@@ -21,3 +21,5 @@ __pycache__/
 *.egg-info/
 build/
 
+# Windows klasör ayar dosyası
+desktop.ini

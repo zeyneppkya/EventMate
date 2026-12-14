@@ -26,12 +26,12 @@ def search_events(
     date_to: str | None = None,
     max_price: float | None = None,
     only_available: bool = False,
-    include_past: bool = False,
     limit: int = 20,
 ) -> list[dict]:
-    """Aktif etkinlikleri filtreler. Tarihler 'YYYY-MM-DD' veya 'YYYY-MM-DD HH:MM' olabilir."""
-    conditions = ["status = 'aktif'"]
-    params: list = []
+    """Aktif ve tarihi geçmemiş etkinlikleri filtreler. Tarihler 'YYYY-MM-DD' veya 'YYYY-MM-DD HH:MM' olabilir."""
+    # Geçmiş etkinlikler hiçbir zaman listelenmez
+    conditions = ["status = 'aktif'", "event_date >= ?"]
+    params: list = [now_str()]
 
     if category:
         conditions.append("tr_lower(category) = tr_lower(?)")
@@ -39,9 +39,6 @@ def search_events(
     if city:
         conditions.append("tr_lower(city) = tr_lower(?)")
         params.append(city)
-    if not include_past:
-        conditions.append("event_date >= ?")
-        params.append(now_str())
     if date_from:
         conditions.append("event_date >= ?")
         params.append(date_from)

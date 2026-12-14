@@ -267,9 +267,19 @@ def test_from_env_reads_models_and_timeout(env):
 
 
 def test_from_env_defaults(env):
+    # .env'de tanımlı değilse .env.example'daki değerler kullanılır
     llm = GeminiLLM.from_env()
-    assert llm.models == ["gemini-3.8-flash"]
-    assert llm.timeout_seconds == 30
+    assert llm.models == ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+    assert llm.timeout_seconds == 15
+
+
+def test_from_env_empty_values_use_defaults(env):
+    env.setenv("LLM_MODEL", "")
+    env.setenv("LLM_FALLBACK_MODELS", "")
+    env.setenv("LLM_TIMEOUT", "")
+    llm = GeminiLLM.from_env()
+    assert llm.models == ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+    assert llm.timeout_seconds == 15
 
 
 @pytest.mark.parametrize("value", ["abc", "0", "-5"])

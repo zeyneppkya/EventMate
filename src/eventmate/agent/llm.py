@@ -26,8 +26,10 @@ from eventmate.database.connection import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-3.8-flash"
-DEFAULT_TIMEOUT = 30.0  # saniye
+# .env'de tanımlı değilse (ya da boşsa) kullanılan varsayılanlar; .env.example ile aynı
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"]
+DEFAULT_TIMEOUT = 15.0  # saniye
 
 # Gemini'nin parametre şemasında kullanacağımız alanlar (OpenAPI alt kümesi)
 _KEPT_KEYS = {"type", "description", "enum", "format", "minimum", "maximum", "items", "properties", "required"}
@@ -210,7 +212,8 @@ class GeminiLLM:
         if not api_key:
             raise LLMError("LLM_API_KEY tanımlı değil. .env dosyasına Gemini API anahtarınızı ekleyin.")
 
-        fallbacks = [m.strip() for m in (os.getenv("LLM_FALLBACK_MODELS") or "").split(",") if m.strip()]
+        fallback_text = os.getenv("LLM_FALLBACK_MODELS") or ",".join(DEFAULT_FALLBACK_MODELS)
+        fallbacks = [m.strip() for m in fallback_text.split(",") if m.strip()]
 
         timeout_text = os.getenv("LLM_TIMEOUT") or str(DEFAULT_TIMEOUT)
         try:
@@ -218,7 +221,7 @@ class GeminiLLM:
         except ValueError:
             timeout = 0
         if timeout <= 0:
-            raise LLMError(f"LLM_TIMEOUT geçersiz: '{timeout_text}'. Saniye cinsinden pozitif bir sayı olmalı (ör. 30).")
+            raise LLMError(f"LLM_TIMEOUT geçersiz: '{timeout_text}'. Saniye cinsinden pozitif bir sayı olmalı (ör. 15).")
 
         return cls(
             api_key=api_key,
